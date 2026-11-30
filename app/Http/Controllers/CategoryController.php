@@ -2,78 +2,114 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
+use App\Http\Requests\StoreCategoryRequest;
+use App\Http\Requests\UpdateCategoryRequest;
+use App\Http\Resources\CategoryResource;
 use App\Models\Category;
-use Illuminate\Support\Facades\Storage;
+use App\Services\FileUploadService;
+use App\Traits\HttpResponses;
+use Illuminate\Http\Request;
 
-
+/**
+ * Medium fixes (M8): every upload / delete in this controller now
+ * goes through FileUploadService - the old code called
+ * $file->store() directly and deleted with Storage::disk('public')
+ * without the service's null guard. The update flow is also
+ * reordered (store new FIRST, then DB update, then delete old)
+ * and the create flow cleans up its upload when the DB insert
+ * fails - see the methods.
+ */
 class CategoryController extends Controller
 {
+    use HttpResponses;
+
     public function __construct()
     {
         $this->middleware('auth:api')->except(['index', 'showSingleCategory']);
+        $this->middleware('admin')->except(['index', 'showSingleCategory']);
     }
 
-    public function index()
+    public function index(Request $request)
     {
-        $categories = Category::all();
-        return response()->json(['message' => 'Categories found', 'categories' => $categories]);
+        $categories = Category::orderBy('created_at', 'desc')
+            ->paginate($this->perPage($request));
+
+        return $this->successPaginated($categories, CategoryResource::class, 'Categories found');
     }
 
     public function showSingleCategory($id)
     {
-        $category = Category::find($id);
-        if ($category) {
-            return response()->json($category);
-        } else {
-            return response()->json(['error' => 'Category not found'], 404);
+        $category = Category::findOrFail($id);
+
+        return $this->success($this->resourceArray(new CategoryResource($category)), 'Category found');
+    }
+
+    public function create(StoreCategoryRequest $request)
+    {
+        $validated = $request->validated();
+
+        $path = app(FileUploadService::class)->store($validated['photo'], 'categories');
+
+        try {
+            $category = Category::create([
+                'name' => $validated['name'],
+                'photo' => $path,
+            ]);
+        } catch (\Throwable $e) {
+            app(FileUploadService::class)->delete($path);
+
+            throw $e;
         }
+
+        return $this->success($this->resourceArray(new CategoryResource($category)), 'Category created successfully', 201);
     }
 
-    public function create(Request $request)
+    public function update(UpdateCategoryRequest $request, $id)
     {
-        $validatedData = $request->validate([
-            'name' => 'required|string|max:255',
-            'photo' => 'required|image|mimes:jpeg,png,jpg,gif|max:2048',
-        ]);
+        $category = Category::findOrFail($id);
 
+        $validated = $request->validated();
 
+        // Store new FIRST, then save, then delete old (M8 - see the
+        // class docblock). The old code deleted the old photo
+        // before storing the new one.
+        $newPath = null;
+        $oldPath = null;
 
-        $category = Category::create([
-            'name' => $validatedData['name'],
-            'photo' => $validatedData['photo']->store('categories', 'public'),
-        ]);
-        return response()->json($category, 201);
-    }
+        if (isset($validated['photo'])) {
+            $oldPath = $category->getRawOriginal('photo');
+            $newPath = app(FileUploadService::class)->store($validated['photo'], 'categories');
+            $category->photo = $newPath;
+        }
 
-    public function update(Request $request, $id)
-    {
-        $category = Category::find($id);
-        if ($category) {
- 
-            if($request->has('photo') && $request->file('photo')) {
-                if($category->photo && $category->photo != "") {
-                    Storage::disk('public')->delete($category->getRawOriginal('photo'));
-                }
-                $category->photo = $request->photo->store('categories', 'public');
-            }
-            $category->name = $request->name;
+        if (isset($validated['name'])) {
+            $category->name = $validated['name'];
+        }
+
+        try {
             $category->save();
-            return response()->json($category);
-        } else {
-            return response()->json(['error' => 'Category not found'], 404);
+        } catch (\Throwable $e) {
+            if ($newPath !== null) {
+                app(FileUploadService::class)->delete($newPath);
+            }
+
+            throw $e;
         }
+
+        if ($newPath !== null) {
+            app(FileUploadService::class)->delete($oldPath);
+        }
+
+        return $this->success($this->resourceArray(new CategoryResource($category)), 'Category updated successfully');
     }
 
     public function kill($id)
     {
-        $category = Category::find($id);
-        if ($category) {
-            Storage::disk('public')->delete($category->getRawOriginal('photo'));
-            $category->delete();
-            return response()->json(['message' => 'Category deleted']);
-        } else {
-            return response()->json(['error' => 'Category not found'], 404);
-        }
+        $category = Category::findOrFail($id);
+
+        app(FileUploadService::class)->delete($category->getRawOriginal('photo'));
+        $category->delete();
+
+        return $this->success(null, 'Category deleted successfully');
     }
 }

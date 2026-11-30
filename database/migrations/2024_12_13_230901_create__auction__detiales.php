@@ -26,8 +26,11 @@ return new class extends Migration
             $table->timestamps();
         });
     }
+    // Phase 3: down() dropped '_auction__detiales', a table that was
+    // never created (up() creates 'auction_detiales'). Only the
+    // down() body is fixed here; up() is untouched.
     public function down(): void
     {
-        Schema::dropIfExists('_auction__detiales');
+        Schema::dropIfExists('auction_detiales');
     }
 };

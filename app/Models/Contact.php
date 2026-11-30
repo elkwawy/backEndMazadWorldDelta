@@ -14,4 +14,10 @@ class Contact extends Model
         'message',
         'is_read' // إذا كنت تريد السماح بتعيينها أيضًا
     ];
+
+    // Phase 3: is_read is a boolean column; without a cast it
+    // serialises as 0/1.
+    protected $casts = [
+        'is_read' => 'boolean',
+    ];
 }

@@ -2,71 +2,75 @@
 
 namespace App\Http\Controllers;
 
-use Illuminate\Http\Request;
+use App\Http\Requests\StoreProductRequest;
+use App\Http\Requests\UpdateProductRequest;
+use App\Http\Resources\ProductResource;
 use App\Models\Product;
+use App\Services\FileUploadService;
+use App\Traits\HttpResponses;
+use Illuminate\Http\Request;
 
 class ProductController extends Controller
 {
+    use HttpResponses;
+
     public function __construct()
     {
         $this->middleware('auth:api')->except(['index', 'show']);
+        $this->middleware('admin')->except(['index', 'show']);
     }
 
-    public function index()
+    public function index(Request $request)
     {
-        return response()->json(Product::all());
+        $products = Product::orderBy('created_at', 'desc')
+            ->paginate($this->perPage($request));
+
+        return $this->successPaginated($products, ProductResource::class, 'Products found');
     }
 
-
-    public function store(Request $request)
+    public function store(StoreProductRequest $request)
     {
-        $request->validate([
-            'name' => 'required|string|max:255',
-            'description' => 'nullable|string',
-            'price' => 'required|numeric',
-            'stock' => 'required|integer',
-            'image' => 'nullable|image|mimes:jpg,jpeg,png|max:2048',
-        ]);
+        $validated = $request->validated();
 
-        $product = Product::create($request->all());
+        if (isset($validated['image'])) {
+            $validated['image'] = app(FileUploadService::class)->store($validated['image'], 'products');
+        }
 
-        return response()->json($product, 201);
+        $product = Product::create($validated);
+
+        return $this->success($this->resourceArray(new ProductResource($product)), 'Product created successfully', 201);
     }
-
 
     public function show($id)
     {
-        $product = Product::find($id);
-        if (!$product) {
-            return response()->json(['message' => 'Product not found'], 404);
-        }
-        return response()->json($product);
+        $product = Product::findOrFail($id);
+
+        return $this->success($this->resourceArray(new ProductResource($product)), 'Product found');
     }
 
-
-    public function update(Request $request, $id)
+    public function update(UpdateProductRequest $request, $id)
     {
-        $product = Product::find($id);
-        if (!$product) {
-            return response()->json(['message' => 'Product not found'], 404);
+        $product = Product::findOrFail($id);
+
+        $validated = $request->validated();
+
+        if (isset($validated['image'])) {
+            app(FileUploadService::class)->delete($product->getRawOriginal('image'));
+            $validated['image'] = app(FileUploadService::class)->store($validated['image'], 'products');
         }
 
-        $product->update($request->all());
+        $product->update($validated);
 
-        return response()->json($product);
+        return $this->success($this->resourceArray(new ProductResource($product)), 'Product updated successfully');
     }
-
-
 
     public function destroy($id)
     {
-        $product = Product::find($id);
-        if (!$product) {
-            return response()->json(['message' => 'Product not found'], 404);
-        }
+        $product = Product::findOrFail($id);
 
+        app(FileUploadService::class)->delete($product->getRawOriginal('image'));
         $product->delete();
 
-        return response()->json(['message' => 'Product deleted successfully']);
+        return $this->success(null, 'Product deleted successfully');
     }
 }

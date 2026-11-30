@@ -2,175 +2,90 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StoreFeaturedSellerRequest;
+use App\Http\Requests\UpdateFeaturedSellerRequest;
+use App\Http\Resources\FeaturedSellerResource;
 use App\Models\FeaturedSeller;
+use App\Services\FileUploadService;
+use App\Traits\HttpResponses;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Validator;
 
 class FeaturedSellerController extends Controller
 {
+    use HttpResponses;
 
     public function __construct()
     {
         $this->middleware('auth:api')->except(['index', 'show']);
+        $this->middleware('admin')->except(['index', 'show']);
     }
 
     /**
      * Display a listing of the resource.
      */
-    public function index()
+    public function index(Request $request)
     {
-        try {
-            $featuredSellers = FeaturedSeller::all();
-            return response()->json([
-                'status' => true,
-                'message' => 'All Featured Sellers retrieved successfully',
-                'data' => $featuredSellers
-            ], 200);
-        } catch (\Exception $e) {
-            return response()->json([
-                'status' => false,
-                'message' => 'Error retrieving Featured Sellers',
-                'error' => $e->getMessage()
-            ], 500);
-        }
+        $featuredSellers = FeaturedSeller::orderBy('created_at', 'desc')
+            ->paginate($this->perPage($request));
+
+        return $this->successPaginated($featuredSellers, FeaturedSellerResource::class, 'Featured sellers retrieved successfully');
     }
 
     /**
      * Store a newly created resource in storage.
      */
-    public function create(Request $request)
+    public function create(StoreFeaturedSellerRequest $request)
     {
-        // Validate the incoming request
-        $validator = Validator::make($request->all(), [
-            'name' => 'required|string|max:255',
-            'status' => 'required|boolean',
-            'startcount' => 'required|integer',
-            'countReviews' => 'required|integer',
-        ]);
+        $validated = $request->validated();
 
-        if ($validator->fails()) {
-            return response()->json([
-                'status' => false,
-                'message' => 'Validation error',
-                'errors' => $validator->errors()
-            ], 422);
+        if (isset($validated['image'])) {
+            $validated['image'] = app(FileUploadService::class)->store($validated['image'], 'featured-sellers');
         }
 
-        try {
-            $featuredSeller = new FeaturedSeller();
-            $featuredSeller->name = $request->input('name');
-            $featuredSeller->status = $request->input('status');
-            $featuredSeller->startcount = $request->input('startcount');
-            $featuredSeller->countReviews = $request->input('countReviews');
-            $featuredSeller->save();
+        $featuredSeller = FeaturedSeller::create($validated);
 
-            return response()->json([
-                'status' => true,
-                'message' => 'Featured Seller created successfully',
-                'data' => $featuredSeller
-            ], 201);
-        } catch (\Exception $e) {
-            return response()->json([
-                'status' => false,
-                'message' => 'Error creating Featured Seller',
-                'error' => $e->getMessage()
-            ], 500);
-        }
+        return $this->success($this->resourceArray(new FeaturedSellerResource($featuredSeller)), 'Featured Seller created successfully', 201);
     }
-
 
     /**
      * Display the specified resource.
      */
     public function show($id)
     {
-        try {
-            $featuredSeller = FeaturedSeller::findOrFail($id);
+        $featuredSeller = FeaturedSeller::findOrFail($id);
 
-            return response()->json([
-                'status' => true,
-                'message' => 'Latest News retrieved successfully',
-                'data' => $featuredSeller
-            ], 200);
-        } catch (\Exception $e) {
-            return response()->json([
-                'status' => false,
-                'message' => 'Latest News not found',
-                'error' => $e->getMessage()
-            ], 404);
-        }
+        return $this->success($this->resourceArray(new FeaturedSellerResource($featuredSeller)), 'Featured seller retrieved successfully');
     }
 
     /**
      * Update the specified resource in storage.
      */
-    public function update(Request $request, $id)
+    public function update(UpdateFeaturedSellerRequest $request, $id)
     {
-        $validator = Validator::make($request->all(), [
-            'name' => 'nullable|string|max:255',
-            'status' => 'nullable|boolean',
-            'startcount' => 'nullable|integer',
-            'countReviews' => 'nullable|integer',
-            'image' => 'nullable|image|mimes:jpeg,png,jpg,gif,svg|max:2048', // Adjust as needed
-        ]);
+        $featuredSeller = FeaturedSeller::findOrFail($id);
 
-        if ($validator->fails()) {
-            return response()->json([
-                'status' => false,
-                'message' => 'Validation error',
-                'errors' => $validator->errors()
-            ], 422);
+        $validated = $request->validated();
+
+        if (isset($validated['image'])) {
+            app(FileUploadService::class)->delete($featuredSeller->getRawOriginal('image'));
+            $validated['image'] = app(FileUploadService::class)->store($validated['image'], 'featured-sellers');
         }
 
-        try {
-            $featuredSeller = FeaturedSeller::findOrFail($id);
+        $featuredSeller->update($validated);
 
-            $featuredSeller->name = $request->input('name', $featuredSeller->name);
-            $featuredSeller->status = $request->input('status', $featuredSeller->status);
-            $featuredSeller->startcount = $request->input('startcount', $featuredSeller->startcount);
-            $featuredSeller->countReviews = $request->input('countReviews', $featuredSeller->countReviews);
-
-            if ($request->hasFile('image')) {
-                $image = $request->file('image');
-                $imageName = time() . '.' . $image->getClientOriginalExtension();
-                $image->move(public_path('images'), $imageName);
-                $featuredSeller->image = $imageName;
-            }
-
-            $featuredSeller->save();
-
-            return response()->json([
-                'status' => true,
-                'message' => 'Featured Seller updated successfully',
-                'data' => $featuredSeller
-            ], 200);
-        } catch (\Exception $e) {
-            return response()->json([
-                'status' => false,
-                'message' => 'Error updating Featured Seller',
-                'error' => $e->getMessage()
-            ], 500);
-        }
+        return $this->success($this->resourceArray(new FeaturedSellerResource($featuredSeller)), 'Featured Seller updated successfully');
     }
+
     /**
      * Remove the specified resource from storage.
      */
     public function kill($id)
     {
-        try {
-            $featuredSeller = FeaturedSeller::findOrFail($id);
-            $featuredSeller->delete();
+        $featuredSeller = FeaturedSeller::findOrFail($id);
 
-            return response()->json([
-                'status' => true,
-                'message' => 'Latest News deleted successfully'
-            ], 200);
-        } catch (\Exception $e) {
-            return response()->json([
-                'status' => false,
-                'message' => 'Error deleting Latest News',
-                'error' => $e->getMessage()
-            ], 500);
-        }
+        app(FileUploadService::class)->delete($featuredSeller->getRawOriginal('image'));
+        $featuredSeller->delete();
+
+        return $this->success(null, 'Featured seller deleted successfully');
     }
 }

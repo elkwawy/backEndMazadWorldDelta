@@ -1,0 +1,44 @@
+# Docker build context exclusions for the Mazad World backend image.
+# The image is built from the repo root (the Dockerfile lives there).
+# Anything the container rebuilds or must never contain is excluded.
+
+# Version control and local tooling
+.git
+.github
+.idea
+.vscode
+
+# Dependencies are installed inside the image (composer install --no-dev)
+vendor
+node_modules
+
+# NEVER copy environment files into an image. Render injects env vars
+# at runtime; a copied .env would shadow them (and could leak secrets).
+.env
+.env.*
+
+# Tests run in the VM, not in the production image
+tests
+
+# Build artefacts of this repo (not part of the app)
+Dockerfile
+.dockerignore
+*.zip
+
+# Local-only runtime state (recreated in the container; AUTORUN runs
+# storage:link, and the Dockerfile mkdirs the framework dirs)
+public/storage
+storage/logs/*
+storage/framework/cache/*
+storage/framework/sessions/*
+storage/framework/views/*
+bootstrap/cache/*
+!bootstrap/cache/.gitignore
+!storage/logs/.gitignore
+!storage/framework/cache/.gitignore
+!storage/framework/sessions/.gitignore
+!storage/framework/views/.gitignore
+
+# Documentation and API collection (not needed at runtime)
+*.md
+Mazad-World-API.postman_collection.json

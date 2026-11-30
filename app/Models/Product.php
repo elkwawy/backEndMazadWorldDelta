@@ -11,4 +11,11 @@ class Product extends Model
 
     protected $fillable = ['name', 'description', 'price', 'stock', 'image'];
 
+    // Phase 3: price is decimal(10,2) and stock an integer in the
+    // database; without casts they serialise as strings/floats.
+    protected $casts = [
+        'price' => 'decimal:2',
+        'stock' => 'integer',
+    ];
+
 }

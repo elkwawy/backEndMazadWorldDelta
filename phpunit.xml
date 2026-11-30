@@ -19,10 +19,17 @@
     </source>
     <php>
         <env name="APP_ENV" value="testing"/>
+        <!-- Test fixes: the app has no .env in the working copy, and
+             without an encryption key every request needing encryption
+             (and error rendering) throws MissingAppKeyException. This
+             key is for the test suite only; never use it in production. -->
+        <env name="APP_KEY" value="base64:6FIheKBdGevW8Nb2wGifieWcQc1GxpIJ/hGwyonw+tY="/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="CACHE_DRIVER" value="array"/>
-        <!-- <env name="DB_CONNECTION" value="sqlite"/> -->
-        <!-- <env name="DB_DATABASE" value=":memory:"/> -->
+        <!-- Phase 4: tests run against an in-memory SQLite database,
+             so they never touch the real MySQL database. -->
+        <env name="DB_CONNECTION" value="sqlite"/>
+        <env name="DB_DATABASE" value=":memory:"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>

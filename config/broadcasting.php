@@ -15,7 +15,9 @@ return [
     |
     */
 
-    'default' => env('BROADCAST_DRIVER', 'null'),
+    // Phase 4: Laravel 12 renamed BROADCAST_DRIVER to
+    // BROADCAST_CONNECTION. The old key still works as a fallback.
+    'default' => env('BROADCAST_CONNECTION', env('BROADCAST_DRIVER', 'log')),
 
     /*
     |--------------------------------------------------------------------------
@@ -60,6 +62,26 @@ return [
 
         'log' => [
             'driver' => 'log',
+        ],
+
+        // Phase 4: Laravel Reverb (first-party WebSocket server).
+        // Prepared but OFF by default — BROADCAST_CONNECTION=log
+        // until the Reverb server is started and the connection is
+        // switched to 'reverb' (see README.md).
+        'reverb' => [
+            'driver' => 'reverb',
+            'key' => env('REVERB_APP_KEY'),
+            'secret' => env('REVERB_APP_SECRET'),
+            'app_id' => env('REVERB_APP_ID'),
+            'options' => [
+                'host' => env('REVERB_HOST'),
+                'port' => env('REVERB_PORT', 443),
+                'scheme' => env('REVERB_SCHEME', 'https'),
+                'useTLS' => env('REVERB_SCHEME', 'https') === 'https',
+            ],
+            'client_options' => [
+                // Guzzle client options: https://docs.guzzlephp.org/en/stable/request-options.html
+            ],
         ],
 
         'null' => [

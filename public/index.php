@@ -1,6 +1,6 @@
 <?php
 
-use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Foundation\Application;
 use Illuminate\Http\Request;
 
 define('LARAVEL_START', microtime(true));
@@ -42,14 +42,18 @@ require __DIR__.'/../vendor/autoload.php';
 | the application's HTTP kernel. Then, we will send the response back
 | to this client's browser, allowing them to enjoy our application.
 |
+| Low fixes (L12): the Laravel 12 standard form -
+| $app->handleRequest(Request::capture()). The old Laravel 10 form
+| ($app->make(Kernel::class)->handle(...)) depended on the
+| Illuminate\Contracts\Http\Kernel binding, which is part of the
+| same C1 uncertainty as the missing providers.php; the new form
+| is the one the framework guarantees. Verified by boot smoke
+| test: php artisan --version + route:list + the full phpunit
+| suite (see CHANGELOG-Low-Fixes).
+|
 */
 
+/** @var Application $app */
 $app = require_once __DIR__.'/../bootstrap/app.php';
 
-$kernel = $app->make(Kernel::class);
-
-$response = $kernel->handle(
-    $request = Request::capture()
-)->send();
-
-$kernel->terminate($request, $response);
+$app->handleRequest(Request::capture());

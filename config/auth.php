@@ -48,6 +48,14 @@ return [
         'driver' => 'sanctum',
         'provider' => 'clients',
     ],
+    // Wave Final (H5): sellers authenticate through their own
+    // guard, exactly like 'site' does for clients - Sanctum token
+    // against the sellers provider. Never through 'api' (admins)
+    // or 'site' (clients).
+    'seller' => [
+        'driver' => 'sanctum',
+        'provider' => 'sellers',
+    ],
 ],
 
     /*
@@ -76,6 +84,12 @@ return [
             'driver' => 'eloquent',
             'model' => App\Models\Client::class,
         ],
+
+        // Wave Final (H5): the sellers provider for the 'seller' guard.
+        'sellers' => [
+            'driver' => 'eloquent',
+            'model' => App\Models\Seller::class,
+        ],
     ],
 
     /*
@@ -101,6 +115,25 @@ return [
         'users' => [
             'provider' => 'users',
             'table' => 'password_reset_tokens',
+            'expire' => 60,
+            'throttle' => 60,
+        ],
+
+        // Medium fixes (M28): password reset for clients and
+        // sellers. Each broker has its OWN token table (migration
+        // 000026) so a token issued for one actor type can never
+        // validate for another, even when the same email exists in
+        // two tables.
+        'clients' => [
+            'provider' => 'clients',
+            'table' => 'client_password_reset_tokens',
+            'expire' => 60,
+            'throttle' => 60,
+        ],
+
+        'sellers' => [
+            'provider' => 'sellers',
+            'table' => 'seller_password_reset_tokens',
             'expire' => 60,
             'throttle' => 60,
         ],

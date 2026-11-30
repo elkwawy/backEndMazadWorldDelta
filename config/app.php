@@ -57,6 +57,13 @@ return [
 
     'url' => env('APP_URL', 'http://localhost'),
 
+    // Medium fixes (M28): the frontend origin, used for the
+    // password-reset link in the reset email (see
+    // AppServiceProvider::boot). FRONTEND_URL may hold several
+    // comma-separated origins for CORS - the reset link uses the
+    // FIRST one. Falls back to APP_URL when unset.
+    'frontend_url' => env('FRONTEND_URL', env('APP_URL', 'http://localhost')),
+
     'asset_url' => env('ASSET_URL'),
 
     /*
@@ -167,7 +174,11 @@ return [
         App\Providers\AuthServiceProvider::class,
         // App\Providers\BroadcastServiceProvider::class,
         App\Providers\EventServiceProvider::class,
-        App\Providers\RouteServiceProvider::class,
+        // Critical fix C1: RouteServiceProvider was deleted (its
+        // class no longer exists). Laravel 12 registers providers
+        // from bootstrap/providers.php, not from this array, so this
+        // list is dead config for app providers - kept only for the
+        // framework defaults merged above.
     ])->toArray(),
 
     /*

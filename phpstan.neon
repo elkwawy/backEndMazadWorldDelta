@@ -1,0 +1,17 @@
+includes:
+    - vendor/larastan/larastan/extension.neon
+
+parameters:
+    # Phase 4: level 5 ( Larastan's recommended starting level for an
+    # existing codebase). Raise it gradually once level 5 is clean.
+    level: 5
+
+    paths:
+        - app
+
+    # The codebase predates strict typing; these are known and accepted
+    # for now rather than fixed in a blind upgrade (no PHP here to verify).
+    ignoreErrors:
+        # Controllers use dynamic request data and untyped Eloquent
+        # magic (e.g. $request->user(), model attributes).
+        - '#Access to an undefined property#'

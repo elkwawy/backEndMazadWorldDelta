@@ -1,0 +1,76 @@
+# Mazad World backend — Render Blueprint (free Docker web service + Aiven MySQL)
+#
+# Create the service from this file in the Render dashboard
+# (Blueprints → New Blueprint Instance) or create the Web Service
+# manually with the same settings — see RENDER.md for the full notes.
+#
+# Secrets (sync: false) are prompted for in the dashboard and are never
+# committed. The service name below may already be taken; pick the real
+# name at creation time and set APP_URL to match it.
+#
+# NOTE: no preDeployCommand is declared here on purpose — Render free
+# web services do not support it (silently ignored). Migrations run at
+# container start via AUTORUN_ENABLED (Dockerfile default).
+
+services:
+  - type: web
+    name: mazad-world-api
+    runtime: docker
+    plan: free
+    region: oregon
+    branch: main
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /up
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: APP_DEBUG
+        value: "false"
+      - key: APP_URL
+        value: https://mazad-world-api.onrender.com
+      - key: LOG_CHANNEL
+        value: stderr
+      - key: LOG_LEVEL
+        value: info
+      - key: DB_CONNECTION
+        value: mysql
+      - key: DB_PORT
+        value: "3306"
+      - key: CACHE_DRIVER
+        value: file
+      - key: QUEUE_CONNECTION
+        value: database
+      - key: SESSION_DRIVER
+        value: file
+      - key: BROADCAST_CONNECTION
+        value: log
+      - key: FILESYSTEM_DISK
+        value: cloudinary
+      - key: FRONTEND_URL
+        value: https://mazad-world-site.vercel.app,https://dashboard-mazad-world.vercel.app
+      - key: TRUSTED_PROXIES
+        value: "*"
+      - key: SANCTUM_TOKEN_EXPIRATION
+        value: "10080"
+      - key: APP_KEY
+        sync: false
+      - key: DB_HOST
+        sync: false
+      - key: DB_DATABASE
+        sync: false
+      - key: DB_USERNAME
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      # Full PEM text of the Aiven CA certificate (downloaded from the
+      # Aiven console). The entrypoint writes it to a file at start.
+      - key: MYSQL_ATTR_SSL_CA_CONTENT
+        sync: false
+      - key: CLOUDINARY_URL
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false

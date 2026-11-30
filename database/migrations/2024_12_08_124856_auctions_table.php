@@ -28,8 +28,11 @@ return new class extends Migration {
     /**
      * Reverse the migrations.
      */
+    // Phase 3: down() was an empty comment, so rollback left the
+    // auctions table in place. Only the down() body is fixed here;
+    // up() is untouched.
     public function down(): void
     {
-        //
+        Schema::dropIfExists('auctions');
     }
 };

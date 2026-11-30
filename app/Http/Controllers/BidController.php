@@ -2,152 +2,158 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Resources\BidResource;
 use App\Models\Bid;
+use App\Traits\HttpResponses;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Log;
-use Illuminate\Validation\ValidationException;
-use Symfony\Component\HttpFoundation\Response;
+use Illuminate\Support\Facades\DB;
 
 class BidController extends Controller
 {
-    // إضافة مزايدة جديدة (POST)
-    public function store(Request $request)
-       {
-        try {
-            $validated = $request->validate([
-                // معلومات المزايد
-                'name' => 'required|string|max:255',
-                'email' => 'required|email|max:255',
-                'phone' => 'required|string|max:20',
-                'bid_value' => 'required|numeric|min:0',
-                'payment_method' => 'required|string|in:cash,credit,bank_transfer',
-                
-                // معلومات المنتج
-                'product_title' => 'required|string|max:255',
-                'product_image_url' => 'required|string',
-                'product_price' => 'required|numeric|min:0'
-            ]);
+    use HttpResponses;
 
-            $bid = Bid::create($validated);
-
-            return response()->json([
-                'success' => true,
-                'message' => 'Bid submitted successfully!',
-                'data' => $bid
-            ], Response::HTTP_CREATED);
-
-        } catch (ValidationException $e) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Validation error',
-                'errors' => $e->errors(),
-                'code' => Response::HTTP_UNPROCESSABLE_ENTITY
-            ], Response::HTTP_UNPROCESSABLE_ENTITY);
-
-        } catch (\Exception $e) {
-            Log::error('Bid store error: ' . $e->getMessage());
-            return response()->json([
-                'success' => false,
-                'message' => 'Server error occurred',
-                'error' => env('APP_DEBUG') ? $e->getMessage() : 'Internal Server Error',
-                'code' => Response::HTTP_INTERNAL_SERVER_ERROR
-            ], Response::HTTP_INTERNAL_SERVER_ERROR);
-        }
+    public function __construct()
+    {
+        // Phase 1: store() was removed. Every remaining method here
+        // is admin-only bid management.
+        $this->middleware('auth:api');
+        $this->middleware('admin');
     }
+
+    // Phase 1: store() REMOVED. It accepted client-supplied product
+    // data and prices with no auction link, so anyone could submit
+    // arbitrary "bids". Bid submission is now only
+    // POST v1/auctions/Bidding/{auctionId}/place-bid (verified
+    // Clients, BidService, transactional). POST /api/v1/bids now 404s.
 
 
     // عرض جميع المزايدات (GET)
+    //
+    // Dashboard QA (H6): the admin list never loaded the `auction`
+    // relation, so BidResource::status was never computed for it.
+    // It now loads `auction` (+ its PAID orders only - the 'won'
+    // check in BidResource reads the loaded collection as paid
+    // orders, so loading unfiltered orders would mislabel a
+    // pending-payment winner as 'won') and preloads the
+    // latest-bid-id-per-(auction, amount) exactly the way
+    // ClientBidController::myBids does (one grouped query for the
+    // whole page; the per-bid fallback queries still apply for any
+    // caller that did not preload).
+    // Dashboard QA (B17): optional ?auction_id= filter.
     public function index(Request $request)
     {
-        try {
-            $query = Bid::query();
-            
-            if ($request->has('is_read')) {
-                $query->where('is_read', $request->boolean('is_read'));
-            }
-            
-            $bids = $query->orderBy('created_at', 'desc')->get();
+        $validated = $request->validate([
+            'auction_id' => 'nullable|integer|exists:auctions,id',
+        ]);
 
-            return response()->json([
-                'success' => true,
-                'data' => $bids,
-                'count' => $bids->count(),
-                'code' => Response::HTTP_OK
-            ]);
+        $query = Bid::query()->with([
+            'auction',
+            'auction.orders' => fn ($orders) => $orders->where('status', 'paid'),
+        ]);
 
-        } catch (\Exception $e) {
-            Log::error('Bid index error: ' . $e->getMessage());
-            return response()->json([
-                'success' => false,
-                'message' => 'Failed to retrieve bids',
-                'error' => env('APP_DEBUG') ? $e->getMessage() : null,
-                'code' => Response::HTTP_INTERNAL_SERVER_ERROR
-            ], Response::HTTP_INTERNAL_SERVER_ERROR);
+        if ($request->has('is_read')) {
+            $query->where('is_read', $request->boolean('is_read'));
         }
+
+        if (! empty($validated['auction_id'])) {
+            $query->where('auction_id', $validated['auction_id']);
+        }
+
+        $bids = $query->orderBy('created_at', 'desc')->paginate($this->perPage($request));
+
+        $pageBids = $bids->getCollection();
+
+        if ($pageBids->isNotEmpty()) {
+            $latestIds = Bid::query()
+                ->select('auction_id', 'bid_value', DB::raw('MAX(id) as latest_id'))
+                ->where(function ($query) use ($pageBids) {
+                    foreach ($pageBids as $bid) {
+                        $query->orWhere(function ($sub) use ($bid) {
+                            $sub->where('auction_id', $bid->auction_id)
+                                ->where('bid_value', $bid->bid_value);
+                        });
+                    }
+                })
+                ->groupBy('auction_id', 'bid_value')
+                ->get()
+                ->mapWithKeys(fn ($row) => [
+                    $row->auction_id.'|'.(float) $row->bid_value => (int) $row->latest_id,
+                ]);
+
+            foreach ($pageBids as $bid) {
+                $bid->setAttribute(
+                    'latest_bid_id_at_amount',
+                    $latestIds->get($bid->auction_id.'|'.(float) $bid->bid_value)
+                );
+            }
+        }
+
+        return $this->successPaginated(
+            $bids,
+            BidResource::class,
+            'Bids retrieved successfully'
+        );
     }
 
     // تمييز المزايدة كمقروءة (POST)
     public function markAsRead($id)
     {
-        try {
-            $bid = Bid::findOrFail($id);
-            $bid->update(['is_read' => true]);
+        $bid = Bid::findOrFail($id);
+        $bid->update(['is_read' => true]);
 
-            return response()->json([
-                'success' => true,
-                'message' => 'Bid marked as read',
-                'data' => $bid,
-                'code' => Response::HTTP_OK
-            ]);
-
-        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Bid not found',
-                'error' => 'The requested bid does not exist',
-                'code' => Response::HTTP_NOT_FOUND
-            ], Response::HTTP_NOT_FOUND);
-
-        } catch (\Exception $e) {
-            Log::error('Bid markAsRead error: ' . $e->getMessage());
-            return response()->json([
-                'success' => false,
-                'message' => 'Failed to mark bid as read',
-                'error' => env('APP_DEBUG') ? $e->getMessage() : null,
-                'code' => Response::HTTP_INTERNAL_SERVER_ERROR
-            ], Response::HTTP_INTERNAL_SERVER_ERROR);
-        }
+        return $this->success($this->resourceArray(new BidResource($bid)), 'Bid marked as read');
     }
 
     // حذف مزايدة (DELETE)
+    //
+    // High fixes (H2): deleting the highest bid used to leave
+    // current_price pointing at a bid that no longer exists, so
+    // the next manual bid had to beat a phantom price and
+    // CloseExpiredAuctions picked a winner the price did not
+    // match. Inside one transaction now: delete the bid, then
+    // recalculate current_price from the highest REMAINING bid
+    // (or the starting_price when none remain) and, on a closed
+    // auction, move winner_id to the new highest bidder (or
+    // NULL). A bid on an 'awaiting_payment' or 'completed'
+    // auction can never be deleted: it has a linked order, and
+    // deleting it would orphan the order and the payment.
     public function destroy($id)
     {
-        try {
-            $bid = Bid::findOrFail($id);
+        $bid = Bid::findOrFail($id);
+        /** @var \App\Models\Auction|null $auction the relation
+         *  is typed as a generic Model by static analysis. */
+        $auction = $bid->auction;
+
+        if ($auction !== null && in_array($auction->status, ['awaiting_payment', 'completed'], true)) {
+            return $this->error(null, 'Cannot delete a bid on an auction with a linked order', 409);
+        }
+
+        DB::transaction(function () use ($bid, $auction) {
             $bid->delete();
 
-            return response()->json([
-                'success' => true,
-                'message' => 'Bid deleted successfully',
-                'code' => Response::HTTP_OK
-            ]);
+            if ($auction === null) {
+                return;
+            }
 
-        } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Bid not found',
-                'error' => 'The requested bid does not exist',
-                'code' => Response::HTTP_NOT_FOUND
-            ], Response::HTTP_NOT_FOUND);
+            // Low fixes (L8): the highest-bid ordering lives in
+            // Auction::highestBidQuery now. The fallback below is
+            // the recalc rule itself (highest remaining bid, or
+            // the starting price when none remain) - NOT the
+            // effective price, which would read the stale
+            // current_price being recalculated here.
+            $highest = $auction->highestBidQuery()->first();
 
-        } catch (\Exception $e) {
-            Log::error('Bid destroy error: ' . $e->getMessage());
-            return response()->json([
-                'success' => false,
-                'message' => 'Failed to delete bid',
-                'error' => env('APP_DEBUG') ? $e->getMessage() : null,
-                'code' => Response::HTTP_INTERNAL_SERVER_ERROR
-            ], Response::HTTP_INTERNAL_SERVER_ERROR);
-        }
+            $auction->current_price = $highest !== null
+                ? $highest->bid_value
+                : $auction->starting_price;
+
+            if ($auction->status === 'ended') {
+                $auction->winner_id = $highest !== null ? $highest->client_id : null;
+            }
+
+            $auction->save();
+        });
+
+        return $this->success(null, 'Bid deleted successfully');
     }
 }

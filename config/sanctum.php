@@ -46,7 +46,13 @@ return [
     |
     */
 
-    'expiration' => null,
+    // Phase 2: Sanctum-only auth. Tokens expire after 7 days
+    // (10080 minutes) by default, configurable via
+    // SANCTUM_TOKEN_EXPIRATION. Low fixes (L16): shortened from
+    // 30 days (43200) - tokens issued before this change that
+    // are older than 7 days become invalid on deploy; every user
+    // must log in once again (see CHANGELOG-Low-Fixes).
+    'expiration' => env('SANCTUM_TOKEN_EXPIRATION', 10080),
 
     /*
     |--------------------------------------------------------------------------

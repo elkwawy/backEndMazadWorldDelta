@@ -2,76 +2,60 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StoreHeroSectionRequest;
+use App\Http\Requests\UpdateHeroSectionRequest;
+use App\Http\Resources\HeroSectionResource;
 use App\Models\hero_sections;
+use App\Traits\HttpResponses;
 use Illuminate\Http\Request;
 
 class HeroSectionController extends Controller
 {
-    public function create(Request $request)
+    use HttpResponses;
+
+    public function __construct()
     {
-        try {
-            $request->validate([
-                'logo' => 'required|string',
-                'best_auctions' => 'required|array',
-                'categories' => 'required|array',
-                'navbar_links' => 'required|array',
-                'contact_numbers' => 'required|array',
-            ]);
-    
-            $heroSection = hero_sections::create([
-                'logo' => $request->logo,
-                'best_auctions' => $request->best_auctions,
-                'categories' => $request->categories,
-                'navbar_links' => $request->navbar_links,
-                'contact_numbers' => $request->contact_numbers,
-            ]);
-    
-            return response()->json($heroSection, 201);
-        } catch (\Exception $e) {
-            return response()->json(['error' => $e->getMessage()], 500);
-        }
-    }
-    
-    public function index()
-    {
-        $heroSections = hero_sections::all();
-        return response()->json($heroSections);
+        // Phase 0: reading the hero section (index) stays public site content.
+        // Creating/updating/deleting are admin-only.
+        $this->middleware('auth:api')->except(['index']);
+        $this->middleware('admin')->except(['index']);
     }
 
-    public function show($id)
+    public function create(StoreHeroSectionRequest $request)
+    {
+        $heroSection = hero_sections::create($request->validated());
+
+        return $this->success($this->resourceArray(new HeroSectionResource($heroSection)), 'Hero section created successfully', 201);
+    }
+
+    public function index(Request $request)
+    {
+        return $this->successPaginated(
+            hero_sections::orderBy('created_at', 'desc')->paginate($this->perPage($request)),
+            HeroSectionResource::class,
+            'Hero sections retrieved successfully'
+        );
+    }
+
+    public function update(UpdateHeroSectionRequest $request, $id)
     {
         $heroSection = hero_sections::findOrFail($id);
-        return response()->json($heroSection);
+        $heroSection->update($request->validated());
+
+        return $this->success($this->resourceArray(new HeroSectionResource($heroSection)), 'Hero section updated successfully');
     }
 
-    public function update(Request $request, $id)
-    {
-        $heroSection = hero_sections::findOrFail($id);
-
-        $request->validate([
-            'logo' => 'required|string',
-            'best_auctions' => 'required|array',
-            'categories' => 'required|array',
-            'navbar_links' => 'required|array',
-            'contact_numbers' => 'required|array',
-        ]);
-
-        $heroSection->update([
-            'logo' => $request->logo,
-            'best_auctions' => $request->best_auctions,
-            'categories' => $request->categories,
-            'navbar_links' => $request->navbar_links,
-            'contact_numbers' => $request->contact_numbers,
-        ]);
-
-        return response()->json($heroSection); // إرجاع الكائن المحدث
-    }
-
-    //! Delete not used from dashboard
+    /**
+     * Round 2 fix 1: the hero section could never be deleted - the
+     * controller had create/index/update but NO destroy, and no
+     * delete route existed (the dashboard even noted that). Once
+     * deleted, a new hero can be created again via create().
+     */
     public function destroy($id)
     {
         $heroSection = hero_sections::findOrFail($id);
         $heroSection->delete();
-        return response()->json(['message' => 'Hero section deleted successfully']);
+
+        return $this->success(null, 'Hero section deleted successfully');
     }
 }

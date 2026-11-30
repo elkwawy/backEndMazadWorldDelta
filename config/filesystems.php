@@ -17,6 +17,22 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Upload Disk
+    |--------------------------------------------------------------------------
+    |
+    | The disk FileUploadService writes to, and the disk every image
+    | URL in the API is built from (see App\Support\UploadDisk).
+    | It reads the same FILESYSTEM_DISK env var, but defaults to
+    | 'public' (not 'local'): uploads must live on a web-visible
+    | disk. Set FILESYSTEM_DISK=cloudinary on InfinityFree to
+    | send all uploads to Cloudinary instead.
+    |
+    */
+
+    'upload_disk' => env('FILESYSTEM_DISK', 'public'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Filesystem Disks
     |--------------------------------------------------------------------------
     |
@@ -53,6 +69,27 @@ return [
             'url' => env('AWS_URL'),
             'endpoint' => env('AWS_ENDPOINT'),
             'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
+            'throw' => false,
+        ],
+
+        // InfinityFree deploy: Cloudinary image storage
+        // (cloudinary-labs/cloudinary-laravel registers the
+        // 'cloudinary' driver). 'url' is the single credential
+        // the SDK reads (cloudinary://KEY:SECRET@CLOUD_NAME);
+        // 'cloud'/'key'/'secret' are the split form used when
+        // 'url' is empty. 'secure' forces https delivery URLs.
+        // NOTE: do NOT call Storage::disk('cloudinary')->url()
+        // — the adapter's getUrl() hits the Admin API per call.
+        // App\Support\UploadDisk::url() builds the delivery URL
+        // directly instead. Unused unless FILESYSTEM_DISK is
+        // set to 'cloudinary'.
+        'cloudinary' => [
+            'driver' => 'cloudinary',
+            'url' => env('CLOUDINARY_URL'),
+            'cloud' => env('CLOUDINARY_CLOUD_NAME'),
+            'key' => env('CLOUDINARY_API_KEY'),
+            'secret' => env('CLOUDINARY_API_SECRET'),
+            'secure' => true,
             'throw' => false,
         ],
 

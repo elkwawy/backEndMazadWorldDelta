@@ -13,7 +13,10 @@ return [
     |
     */
 
-    'default' => env('QUEUE_CONNECTION', 'sync'),
+    // Phase 4: database queue is the default (jobs + failed_jobs
+    // tables, migration 2026_11_25_000007). 'sync' is still available
+    // for local debugging via QUEUE_CONNECTION=sync.
+    'default' => env('QUEUE_CONNECTION', 'database'),
 
     /*
     |--------------------------------------------------------------------------
@@ -39,7 +42,11 @@ return [
             'table' => 'jobs',
             'queue' => 'default',
             'retry_after' => 90,
-            'after_commit' => false,
+            // Phase 4: a job queued inside a DB transaction (e.g. the
+            // OTP mail sent during client registration) is only
+            // released to the worker after the transaction commits,
+            // so a rolled-back registration can never send an OTP.
+            'after_commit' => true,
         ],
 
         'beanstalkd' => [

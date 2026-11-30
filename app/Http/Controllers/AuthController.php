@@ -3,7 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\LoginRequest;
-use App\Http\Requests\StoreUserRequest;
+use App\Http\Resources\UserResource;
 use App\Models\User;
 use App\Traits\HttpResponses;
 use Illuminate\Http\Request;
@@ -19,60 +19,48 @@ class AuthController extends Controller
     public function login(LoginRequest $request)
     {
 
+        // Phase 2: one generic failure for both cases, so an attacker
+        // cannot tell whether an email is registered. Previously the two
+        // branches returned distinct messages ('User not found' /
+        // 'Invalid password') and put the integer 422 in the message field.
         $user = User::where('email', $request->email)->first();
-        if (!$user) {
-            return response()->json([
-                'status' => 'Error Has Occurred',
-                'message' => 422,
-                'data' => 'User not found'
-            ], 422);
+        if (!$user || !Hash::check($request->password, $user->password)) {
+            return $this->error(null, 'Invalid credentials', 401);
         }
 
-        if (!Hash::check($request->password, $user->password)) {
-            return response()->json([
-                'status' => 'Error Has Occurred',
-                'message' => 422,
-                'data' => 'Invalid password'
-            ], 422);
-        }
+        // Low fixes (L16): the token carries the 'admin' ability
+        // (see User::TOKEN_ABILITIES) - enforced by the
+        // `ability:admin` middleware on the admin routes.
+        $token = $user->createToken('Api Token of ' . $user->name, User::TOKEN_ABILITIES)->plainTextToken;
 
-        return response()->json([
-            'user' => $user,
-            'token' => $user->createToken('Api Token of ' . $user->name)->plainTextToken
-        ]);
+        return $this->success(['user' => $this->resourceArray(new UserResource($user)), 'token' => $token], 'Login successful', 200);
     }
 
 
-    public function register(StoreUserRequest $request)
-    {
-        $request->validated($request->all());
-        $user = User::create([
-            'name' => $request->name,
-            'email' => $request->email,
-            'password' => $request->password
-        ]);
-        $token = $user->createToken('Api Token of ' . $user->name)->plainTextToken;
-        return $this->sucess([
-            'user' => $user,
-            'token' => $token
-        ]);
-    }
-
+    /**
+     * Medium fixes (M25): null-check on the current access token.
+     * With SPA cookie auth there is no currentAccessToken(), and
+     * the old code called ->delete() on null (500). Logout is
+     * still a success in that case - the session is what matters,
+     * and there is no token to revoke.
+     */
     public function logout()
     {
-        request()->user()->currentAccessToken()->delete();
-        return $this->success([
-            'message' => 'you have been logged out'
-        ]);
+        request()->user()?->currentAccessToken()?->delete();
+
+        return $this->success(null, 'you have been logged out');
     }
 
-    public function refreshToken(Request $request)
+    /**
+     * Medium fixes (M17): explicit "log out everywhere" for
+     * admins - deletes ALL of the admin's tokens. Separate from
+     * logout() on purpose (see SiteAuthController::logoutAll).
+     */
+    public function logoutAll()
     {
-        $user = $request->user();
-        $user->tokens()->delete();
-        return response()->json([
-            'user' => $user,
-            'token' => $user->createToken('Api Token of ' . $user->name)->plainTextToken
-        ]);
+        request()->user()?->tokens()->delete();
+
+        return $this->success(null, 'Logged out from all devices successfully');
     }
+
 }
