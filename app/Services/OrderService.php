@@ -171,6 +171,15 @@ class OrderService
                 return false;
             }
 
+            // QA mandate (2026-11-30) — M2: refuse after the
+            // deadline, mirroring markPaid's M4 guard. An overdue
+            // order belongs to the expiry job (runner-up offer);
+            // letting an admin cancel it bypasses the runner-up
+            // fallback and ends the auction with no offer made.
+            if ($locked->payment_deadline !== null && $locked->payment_deadline->isPast()) {
+                return false;
+            }
+
             $locked->status = 'cancelled';
             $locked->cancelled_at = now();
             $locked->save();

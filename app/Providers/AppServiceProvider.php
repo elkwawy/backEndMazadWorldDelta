@@ -81,19 +81,41 @@ class AppServiceProvider extends ServiceProvider
         // frontend which reset form to show (admin / client /
         // seller) - the token itself is broker-scoped, so it only
         // ever validates for its own actor type.
+        //
+        // D5/V1: admin reset emails point at the DASHBOARD app, not
+        // the site - the dashboard has its own reset page
+        // (/mazedWorld/reset-password) that logs the admin in
+        // afterwards, while the site page used to ignore `type` and
+        // post every token to the clients broker (400 for admin
+        // tokens). The dashboard origin is the FRONTEND_URL entry
+        // whose host mentions "dashboard"; if none does, the link
+        // falls back to the site page, which routes by `type`
+        // since the D5 site fix - so the link still works.
         ResetPassword::createUrlUsing(function ($notifiable, $token) {
             $type = $notifiable instanceof Client
                 ? 'client'
                 : ($notifiable instanceof Seller ? 'seller' : 'admin');
 
             // FRONTEND_URL may hold several comma-separated origins
-            // for CORS - the reset link uses the FIRST one.
-            $frontend = (string) config('app.frontend_url', config('app.url'));
-            $base = rtrim(explode(',', $frontend)[0], '/');
-
-            return $base.'/reset-password?token='.$token
+            // for CORS - the site reset link uses the FIRST one.
+            $origins = array_values(array_filter(array_map(
+                'trim',
+                explode(',', (string) config('app.frontend_url', config('app.url')))
+            )));
+            $site = rtrim($origins[0] ?? config('app.url'), '/');
+            $suffix = '?token='.$token
                 .'&email='.urlencode($notifiable->getEmailForPasswordReset())
                 .'&type='.$type;
+
+            if ($type === 'admin') {
+                foreach ($origins as $origin) {
+                    if (stripos($origin, 'dashboard') !== false) {
+                        return rtrim($origin, '/').'/mazedWorld/reset-password'.$suffix;
+                    }
+                }
+            }
+
+            return $site.'/reset-password'.$suffix;
         });
     }
 }

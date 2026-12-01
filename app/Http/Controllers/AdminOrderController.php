@@ -95,7 +95,16 @@ class AdminOrderController extends Controller
         $order = Order::findOrFail($id);
 
         if (! app(OrderService::class)->cancel($order)) {
-            return $this->error(null, 'Only a pending payment order can be cancelled', 409);
+            $message = 'Only a pending payment order can be cancelled';
+
+            if ($order->status === 'pending_payment'
+                && $order->payment_deadline !== null
+                && $order->payment_deadline->isPast()
+            ) {
+                $message = 'This order has passed its payment deadline and can no longer be cancelled. It will be expired by the payment-expiry process.';
+            }
+
+            return $this->error(null, $message, 409);
         }
 
         return $this->success(

@@ -1241,6 +1241,56 @@ class MediumFixesTest extends TestCase
         );
     }
 
+    // ---- D5/V1: admin reset links point at the dashboard --------
+
+    public function test_m28_admin_reset_link_points_at_dashboard_origin(): void
+    {
+        // Admin reset emails must land on the dashboard app (its
+        // own reset page logs the admin in afterwards), not the
+        // site — the site page used to ignore ?type and post the
+        // admin token to the clients broker (400).
+        config(['app.frontend_url' => 'https://mazad-world-site.vercel.app,https://dashboard-mazad-world.vercel.app']);
+
+        Notification::fake();
+        $user = User::factory()->create(['email' => 'admin@example.com']);
+
+        $this->postJson('/api/forgot-password', ['email' => 'admin@example.com'])
+            ->assertStatus(200);
+
+        $mail = null;
+        Notification::assertSentTo($user, ResetPassword::class, function ($notification) use ($user, &$mail) {
+            $mail = $notification->toMail($user);
+
+            return true;
+        });
+        $this->assertStringStartsWith('https://dashboard-mazad-world.vercel.app/mazedWorld/reset-password?token=', $mail->actionUrl);
+        $this->assertStringContainsString('type=admin', $mail->actionUrl);
+    }
+
+    public function test_m28_admin_reset_link_falls_back_to_site_without_dashboard_origin(): void
+    {
+        // No FRONTEND_URL origin mentions "dashboard": the link
+        // must fall back to the site reset page (which routes by
+        // ?type since the D5 fix) instead of pointing at a
+        // /mazedWorld path that does not exist on the site.
+        config(['app.frontend_url' => 'https://mazad-world-site.vercel.app']);
+
+        Notification::fake();
+        $user = User::factory()->create(['email' => 'admin@example.com']);
+
+        $this->postJson('/api/forgot-password', ['email' => 'admin@example.com'])
+            ->assertStatus(200);
+
+        $mail = null;
+        Notification::assertSentTo($user, ResetPassword::class, function ($notification) use ($user, &$mail) {
+            $mail = $notification->toMail($user);
+
+            return true;
+        });
+        $this->assertStringStartsWith('https://mazad-world-site.vercel.app/reset-password?token=', $mail->actionUrl);
+        $this->assertStringContainsString('type=admin', $mail->actionUrl);
+    }
+
     // ---- M29: middleware on auction update/kill -----------------
 
     public function test_m29_auction_update_requires_admin_or_seller_token(): void

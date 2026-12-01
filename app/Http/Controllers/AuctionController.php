@@ -317,6 +317,15 @@ class AuctionController extends Controller
             throw $e;
         }
 
+        // QA mandate (2026-11-30) — L1: the freshly created model
+        // does not carry the DB defaults (status 'active',
+        // anti_sniping_enabled, extend_minutes), so the response
+        // showed them as null while the row stored the defaults.
+        // Refresh once so the response matches what is stored
+        // (same pattern as the bids_count refresh in the
+        // place-bid path).
+        $auction->refresh();
+
         return $this->success($this->resourceArray(new AuctionResource($auction)), 'Auction created successfully', 201);
     }
 
